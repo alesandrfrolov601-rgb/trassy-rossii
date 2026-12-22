@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Трассы России — 3D-драйв</title>
+<meta name="theme-color" content="#171b20"><meta name="description" content="Бесконечная 3D-трасса с российскими дорогами, трафиком и выбором автомобилей.">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#171b20;color:#f4e8d1;font-family:system-ui,Arial}
+#v{display:block;width:100vw;height:100vh;touch-action:none}
+.panel{position:fixed;background:rgba(29,29,31,.78);border:1px solid rgba(255,222,175,.22);border-radius:12px;backdrop-filter:blur(8px);box-shadow:0 5px 25px #0005}
+#hud{top:12px;left:12px;padding:9px 12px;display:flex;gap:17px;flex-wrap:wrap}
+.stat{font-size:10px;color:#c9b99e;letter-spacing:.08em}.stat b{display:block;font-size:16px;color:#fff0d5;letter-spacing:0}
+#route{right:12px;top:12px;padding:10px 13px;text-align:right;font-size:11px;color:#c9b99e}#route b{display:block;color:#fff0d5;font-size:15px}
+#menu{right:12px;bottom:12px;padding:12px;width:225px;font-size:12px}
+label{display:block;color:#c9b99e;margin:6px 0 3px}select,button{width:100%;padding:8px;border-radius:8px;border:1px solid #d7b98a55;background:#332e2a;color:#fff0d5;font:inherit}
+#help{left:12px;bottom:12px;padding:10px 12px;font-size:11px;line-height:1.55;color:#e1d2b8}
+#toast{position:fixed;top:20%;left:50%;transform:translateX(-50%);padding:10px 16px;background:#211d1be8;border:1px solid #e6c99b66;border-radius:10px;opacity:0;transition:opacity .2s;white-space:nowrap;font-weight:650}
+#touch{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 14px;pointer-events:none;z-index:5}
+.pad{display:flex;gap:9px;pointer-events:auto}.pad button{width:clamp(58px,14vw,76px);height:clamp(58px,14vw,76px);font-size:24px;background:#332e2acc;border:1px solid #e5c99a88;touch-action:none;user-select:none;-webkit-user-select:none}
+#mobileTop{display:none}
+@media(max-width:680px){
+ #help{display:none} #hud{top:max(7px,env(safe-area-inset-top));left:7px;right:7px;padding:7px 9px;gap:6px 12px;justify-content:space-between;backdrop-filter:blur(5px)}
+ .stat{font-size:8px}.stat b{font-size:13px} #route{top:62px;right:7px;left:auto;max-width:68vw;padding:7px 9px;font-size:9px}#route b{font-size:12px}
+ #menu{right:7px;bottom:calc(94px + env(safe-area-inset-bottom));width:min(190px,48vw);padding:9px;font-size:11px;max-height:48vh;overflow:auto}
+ #menu label{margin:4px 0 2px} #menu select,#menu button{padding:9px;font-size:12px;min-height:38px}
+ #touch{padding:0 10px} .pad{gap:7px} .pad button{width:clamp(55px,13vw,68px);height:clamp(55px,13vw,68px);font-size:21px}
+ #toast{top:24%;max-width:90vw;white-space:normal;text-align:center;font-size:13px}
+}
+@media(max-width:390px){#menu{width:46vw}#route{max-width:65vw} .stat b{font-size:12px}}
+@media(orientation:landscape) and (max-height:500px){#menu{bottom:8px;right:8px;width:180px;max-height:72vh}#touch{bottom:8px}#hud{max-width:65vw}#route{top:8px}}
+</style>
+</head>
+<body>
+<canvas id="v"></canvas>
+<div id="hud" class="panel">
+ <div class="stat">СКОРОСТЬ<b id="speed">0 км/ч</b></div>
+ <div class="stat">ПРОЙДЕНО<b id="distance">0.0 км</b></div>
+ <div class="stat">ПОГОДА<b id="weather">Ясно</b></div>
+ <div class="stat">ВРЕМЯ<b id="clock">19:40</b></div>
+</div>
+<div id="route" class="panel">ТЕКУЩАЯ ТРАССА<b id="road">М-5 «Урал»</b><span id="dir">Екатеринбург → Челябинск</span></div>
+<div id="help" class="panel">W / ↑ — газ · S / ↓ — тормоз<br>A D / ← → — руль · Space — ручник<br>C — камера · на развилке держись съезда<br>R — заново</div>
+<div id="menu" class="panel">
+ <label>ТВОЙ АВТОМОБИЛЬ</label>
+ <select id="car"><option value="legacy">Subaru Legacy B4 (BE5)</option><option value="r32">Nissan Skyline GT-R R32</option><option value="mark2">Toyota Mark II (JZX90)</option></select>
+ <label>КАМЕРА</label><select id="camera"><option value="cockpit">Из салона</option><option value="chase">Снаружи</option></select>
+ <label>ПОГОДА</label><select id="weatherSel"><option value="auto">Переменная</option><option value="clear">Ясно</option><option value="rain">Дождь</option><option value="snow">Снег</option><option value="fog">Туман</option></select>
+ <label>СЕЗОН</label><select id="season"><option value="autumn">Осень</option><option value="winter">Зима</option><option value="summer">Лето</option><option value="spring">Весна</option></select>
+ <button id="restart" style="margin-top:9px">Начать поездку заново</button>
+</div>
+<div id="toast"></div>
+<div id="touch"><div class="pad"><button data-k="ArrowLeft">◀</button><button data-k="ArrowRight">▶</button></div><div class="pad"><button data-k="ArrowDown">▼</button><button data-k="ArrowUp">▲</button></div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const canvas=document.querySelector('#v'),$=id=>document.getElementById(id);
+const mobile=matchMedia('(max-width: 900px)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:!mobile,alpha:false,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.25:1.7));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+const scene=new THREE.Scene();scene.background=new THREE.Color('#c58c72');scene.fog=new THREE.FogExp2('#b78d79',.0068);
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,650);
+scene.add(new THREE.HemisphereLight('#ffe4c2','#29302d',2.0));
+const sun=new THREE.DirectionalLight('#ffd1a0',2.4);sun.position.set(-35,70,-50);scene.add(sun);
+const ambient=new THREE.AmbientLight('#b6a18d',.35);scene.add(ambient);
+const mat=(color,rough=.86,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
+const asphalt=mat('#373735'),lineMat=mat('#e8dfc8'),edgeMat=mat('#c7bda8'),grass=mat('#77745b'),trunk=mat('#554438'),pine=mat('#3c5145'),snowMat=mat('#d8d9d2'),signGreen=mat('#176346'),white=mat('#eee8d8'),red=mat('#b94437'),glass= new THREE.MeshStandardMaterial({color:'#314b50',roughness:.3,metalness:.18});
+const world=new THREE.Group();scene.add(world);
+let keys=Object.create(null),speed=0,progress=0,steer=0,offset=0,carKey='legacy',cameraMode='cockpit',weather='auto',season='autumn',weatherNow='clear',time=19.7,toastTimer=0,lastTime=performance.now(),forks=[],traffic=[],chunks=new Map(),decor=new Map(),rain=[],snowflakes=[];
+const specs={
+ legacy:{name:'Subaru Legacy B4',max:225,acc:24,color:'#344d68',shape:'sedan',width:1.82,length:4.6},
+ r32:{name:'Nissan Skyline GT-R R32',max:245,acc:29,color:'#b8c0c1',shape:'coupe',width:1.78,length:4.5},
+ mark2:{name:'Toyota Mark II JZX90',max:220,acc:23,color:'#293d54',shape:'sedan',width:1.76,length:4.75}
+};
+function box(parent,x,y,z,sx,sy,sz,material){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),material);o.position.set(x,y,z);parent.add(o);return o}
+function cylinder(parent,x,y,z,r,h,material,rotZ=0){let o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,10),material);o.position.set(x,y,z);o.rotation.z=rotZ;parent.add(o);return o}
+function makeCar(key,scale=1){
+ const sp=specs[key],g=new THREE.Group(),body=mat(sp.color,.48,.22),dark=mat('#17191b',.72),lamp=mat('#f1d9a2',.35),tail=mat('#a72d27',.4),chrome=mat('#a9aaa5',.3,.7);
+ const L=sp.length*scale,W=sp.width*scale;
+ box(g,0,.65*scale,0,W,.52*scale,L,body);
+ // hood / trunk contours and roof proportions distinguish silhouettes
+ box(g,0,.96*scale,-.22*scale,W*.83,.17*scale,L*.39,body);
+ const cabinLen=key==='r32'?L*.43:L*.48, cabinZ=key==='r32'?.05*scale:-.02*scale;
+ let roof=box(g,0,1.23*scale,cabinZ,W*.76,.5*scale,cabinLen,body);
+ let wind=box(g,0,1.22*scale,cabinZ+ cabinLen*.5,W*.7,.32*scale,.035*scale,glass);wind.rotation.x=-.38;
+ box(g,0,1.22*scale,cabinZ-cabinLen*.5,W*.7,.32*scale,.035*scale,glass).rotation.x=.38;
+ // side windows
+ for(let s of [-1,1]){box(g,s*W*.385,1.23*scale,cabinZ,W*.018,.31*scale,cabinLen*.78,glass);for(let z of [-L*.32,L*.32]){let wheel=new THREE.Mesh(new THREE.CylinderGeometry(.34*scale,.34*scale,.18*scale,16),dark);wheel.rotation.z=Math.PI/2;wheel.position.set(s*W*.51,.38*scale,z);g.add(wheel);}}
+ for(let s of [-1,1]){box(g,s*W*.34,.69*scale,L*.49,.18*scale,.15*scale,.035*scale,lamp);box(g,s*W*.34,.69*scale,-L*.49,.18*scale,.15*scale,.035*scale,tail)}
+ // Subaru signature grille, Skyline quad lamps, Mark II broad nose
+ box(g,0,.72*scale,L*.505,W*.42,.17*scale,.025*scale,dark);
+ if(key==='legacy'){box(g,0,.78*scale,L*.52,W*.16,.08*scale,.03*scale,chrome);for(let s of [-1,1])box(g,s*W*.22,.79*scale,L*.52,W*.1,.1*scale,.03*scale,lamp)}
+ if(key==='r32'){for(let s of [-1,1])for(let j=0;j<2;j++){let l=new THREE.Mesh(new THREE.CircleGeometry(.055*scale,12),lamp);l.position.set(s*W*(.25+j*.12),.76*scale,L*.525);g.add(l)}box(g,0,.65*scale,L*.52,W*.34,.13*scale,.03*scale,dark);box(g,0,1.0*scale,-L*.38,W*.7,.07*scale,.2*scale,body)}
+ if(key==='mark2'){box(g,0,.77*scale,L*.52,W*.5,.11*scale,.03*scale,chrome);box(g,0,.7*scale,L*.53,W*.22,.08*scale,.025*scale,dark)}
+ // mirror stalks and mirrors
+ for(let s of [-1,1]){box(g,s*W*.48,1.05*scale,-.2*scale,.12*scale,.08*scale,.14*scale,body)}
+ g.userData={key};return g;
+}
+const player=makeCar('legacy',1);scene.add(player);
+function roadX(z){return Math.sin((progress-z)*.00022)*7+Math.sin((progress-z)*.000071+1.4)*10}
+function addRoadChunk(index){
+ let z=-index*42;let x=roadX(z);
+ const group=new THREE.Group();group.position.set(x,0,z);
+ box(group,0,-.18,0,13,.35,42,asphalt);
+ // shoulder strips
+ box(group,-7.15,-.08,0,.55,.2,42,edgeMat);box(group,7.15,-.08,0,.55,.2,42,edgeMat);
+ // dashed centre + lane separators, standard Russian white markings
+ for(let zz=-18;zz<21;zz+=12)box(group,0,.012,zz,.13,.025,5.2,lineMat);
+ for(let s of [-1,1])for(let zz=-18;zz<21;zz+=18)box(group,s*2.15,.012,zz,.09,.02,7,lineMat);
+ world.add(group);chunks.set(index,group);
+}
+function tree(x,z,seed){let group=new THREE.Group();group.position.set(x,0,z);let h=4+rnd(seed)*5;
+ cylinder(group,0,h*.35,0,.22,h*.7,trunk);
+ let crown=new THREE.Mesh(new THREE.ConeGeometry(1.6+rnd(seed+1),h,7),season==='winter'?snowMat:pine);crown.position.y=h*.85;group.add(crown);
+ if(season==='winter'){let cap=new THREE.Mesh(new THREE.ConeGeometry(1.1,h*.45,7),snowMat);cap.position.y=h*1.12;group.add(cap)}
+ world.add(group);return group;
+}
+function rnd(n){let a=Math.sin(n*127.1+311.7)*43758.5453;return a-Math.floor(a)}
+function sign(x,z,kind,label,limit){let g=new THREE.Group();g.position.set(x,0,z);cylinder(g,0,1.2,0,.055,2.4,mat('#77746d'));let board=box(g,0,2.5,0,kind==='green'?2.3:1.15,.85,.1,kind==='green'?signGreen:white);if(kind==='limit'){let rim=new THREE.Mesh(new THREE.CylinderGeometry(.53,.53,.09,32),red);rim.rotation.x=Math.PI/2;rim.position.set(0,2.55,.08);g.add(rim);let face=new THREE.Mesh(new THREE.CylinderGeometry(.44,.44,.1,32),white);face.rotation.x=Math.PI/2;face.position.set(0,2.55,.14);g.add(face);box(g,0,2.55,.21,.4,.08,.02,mat('#222222'))}else{let t=makeText(label);t.position.set(0,2.5,.08);g.add(t)}world.add(g);return g}
+function makeText(str){let can=document.createElement('canvas');can.width=512;can.height=128;let q=can.getContext('2d');q.fillStyle='#fff';q.font='bold 42px Arial';q.textAlign='center';q.fillText(str,256,78);let tex=new THREE.CanvasTexture(can);let m=new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide});let o=new THREE.Mesh(new THREE.PlaneGeometry(2.15,.54),m);return o}
+function addDecor(index){let z=-index*84-30;for(let s of [-1,1]){let x=roadX(z)+s*(11+rnd(index+s)*5);let t=tree(x,z,index*2+s);decor.set('t'+index+s,t)}
+ if(index%3===0){let side=index%2?1:-1;sign(roadX(z)+side*9,z,'limit','',90)}
+ if(index%5===1){let side=index%2?1:-1;let sg=sign(roadX(z)+side*9,z,'green',index%2?'ПЕРМЬ':'КАЗАНЬ');}
+}
+function addExit(at,side,label,route,dir){forks.push({at,side,label,route,dir,used:false});let z=-at+progress,x=roadX(z);let group=new THREE.Group();group.position.set(x,0,z);let ramp=new THREE.Mesh(new THREE.PlaneGeometry(7,95),asphalt);ramp.rotation.x=-Math.PI/2;ramp.rotation.z=side*.28;ramp.position.set(side*8,.01,-24);group.add(ramp);for(let k=0;k<7;k++)box(group,side*(5+k*.65),.025,-8-k*11,.12,.03,4,lineMat);world.add(group);let s=sign(x+side*9,z-25,'green',label);return group}
+function spawnTraffic(){let z=-progress-350-Math.random()*900,side=[-2.2,0,2.2][Math.floor(Math.random()*3)],key=['legacy','r32','mark2'][Math.floor(Math.random()*3)],m=makeCar(key,.8);m.position.set(roadX(z)+side,.05,z);m.rotation.y=Math.PI;world.add(m);traffic.push({mesh:m,z,speed:20+Math.random()*30,lane:side})}
+function ensureWorld(){let center=Math.floor(progress/42);for(let i=center-26;i<center+6;i++){if(!chunks.has(i))addRoadChunk(i);if(!decor.has('t'+i+'-1'))addDecor(i)}
+ for(let [i,g] of chunks){if(i<center-28){world.remove(g);chunks.delete(i)}}for(let [k,g] of decor){let idx=Number(k.slice(1).split('-')[0]);if(idx<center-30){world.remove(g);decor.delete(k)}}
+ if(progress-lastFork>1800){let side=Math.random()>.5?1:-1;let opts=side>0?[['Р-242 · Пермь','Р-242','Екатеринбург → Пермь'],['М-7 · Казань','М-7','Уфа → Казань']]:[['Р-354 · Курган','Р-354','Екатеринбург → Курган'],['М-5 · Самара','М-5','Уфа → Самара']];let a=opts[Math.floor(Math.random()*opts.length)];addExit(progress+650+Math.random()*400,side,a[0],a[1],a[2]);lastFork=progress}
+}
+let lastFork=-1000;
+function update(dt){
+ let sp=specs[carKey],gas=keys.ArrowUp||keys.KeyW,brake=keys.ArrowDown||keys.KeyS,hand=keys.Space;
+ speed+= (gas?sp.acc:0)-(brake?70:0)-(hand?120:0)-speed*(gas?.04:.22);speed=Math.max(0,Math.min(sp.max,speed));
+ let inp=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);steer+=(inp-steer)*Math.min(1,dt*5);offset=Math.max(-5,Math.min(5,offset+steer*dt*(2+speed/65)));
+ progress+=speed/3.6*dt*6;ensureWorld();
+ for(let t of traffic){t.z+= (speed/3.6-t.speed/3.6)*dt*6;t.mesh.position.z=t.z;t.mesh.position.x=roadX(t.z)+t.lane}
+ traffic=traffic.filter(t=>{if(t.z>camera.position.z+25){world.remove(t.mesh);return false}return true});if(Math.random()<dt*.12&&traffic.length<9)spawnTraffic();
+ for(let f of forks){let ahead=f.at-progress;if(!f.used&&ahead<90&&ahead>-20){if(Math.sign(offset)===f.side&&Math.abs(offset)>2.1){f.used=true;$('road').textContent=f.route;$('dir').textContent=f.dir;toast('Съезд: '+f.route+' · '+f.dir);offset*=.25}else if(ahead<0)f.used=true}}
+ time=(time+dt*.006)%24;let mode=weather==='auto'?(Math.floor(progress/1500)%4):weather;weatherNow=mode;
+ const night=time<6||time>20.5;let sky=night?'#151e2b':time>17?'#b77b67':'#c6a184';scene.background.set(sky);scene.fog.color.set(night?'#1c2731':sky);scene.fog.density=mode==='fog'?.022:.0068;
+ sun.intensity=night?.28:time>17?1.1:2.1;
+ $('speed').textContent=Math.round(speed)+' км/ч';$('distance').textContent=(progress/1000).toFixed(1)+' км';$('clock').textContent=String(Math.floor(time)).padStart(2,'0')+':'+String(Math.floor(time%1*60)).padStart(2,'0');$('weather').textContent={clear:'Ясно',rain:'Дождь',snow:'Снег',fog:'Туман'}[mode];
+ if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').style.opacity=0}
+ // player and camera
+ player.position.set(roadX(-progress)+offset*.7,0,-progress);player.rotation.y=-steer*.11;
+ if(cameraMode==='cockpit'){camera.position.set(player.position.x,2.0,player.position.z+1.1);camera.rotation.set(-.035,0,0);camera.fov=75}
+ else{let target=new THREE.Vector3(player.position.x+offset*.1,1.4,player.position.z+7);camera.position.lerp(new THREE.Vector3(player.position.x,5.3,player.position.z+12),.08);camera.lookAt(target);camera.fov=62}
+ camera.updateProjectionMatrix();
+}
+function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;toastTimer=2.5}
+function reset(){speed=0;progress=0;offset=0;forks=[];traffic.forEach(t=>world.remove(t.mesh));traffic=[];$('road').textContent='М-5 «Урал»';$('dir').textContent='Екатеринбург → Челябинск';lastFork=-1000;toast('Поехали. Хорошей дороги!');}
+function setCar(k){carKey=k;scene.remove(player);let n=makeCar(k);player.clear();n.children.forEach(o=>player.add(o));player.userData= n.userData;toast(specs[k].name)}
+$('car').onchange=e=>setCar(e.target.value);
+$('camera').onchange=e=>{cameraMode=e.target.value;toast(cameraMode==='cockpit'?'Камера из салона':'Камера снаружи')};
+$('weatherSel').onchange=e=>{weather=e.target.value;toast('Погода изменена')};
+$('season').onchange=e=>{season=e.target.value;toast('Сезон изменён — перезапусти поездку для окружения')};
+$('restart').onclick=reset;
+addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyR')reset();if(e.code==='KeyC'){$('camera').value=cameraMode==='cockpit'?'chase':'cockpit';cameraMode=$('camera').value}});
+addEventListener('keyup',e=>keys[e.code]=false);
+document.querySelectorAll('[data-k]').forEach(b=>{let k=b.dataset.k;b.addEventListener('contextmenu',e=>e.preventDefault());b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;try{b.setPointerCapture(e.pointerId)}catch(_){}});['pointerup','pointercancel','pointerleave','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+let renderAccumulator=0;const frameStep=mobile?1/30:0;function loop(now){let dt=Math.min(.05,(now-lastTime)/1000||0);lastTime=now;update(dt);renderAccumulator+=dt;if(!frameStep||renderAccumulator>=frameStep){renderer.render(scene,camera);renderAccumulator=0}requestAnimationFrame(loop)}
+addEventListener('resize',()=>{renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.25:1.7));renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()});
+document.addEventListener('visibilitychange',()=>{lastTime=performance.now();if(document.hidden)for(const k in keys)keys[k]=false});
+setCar('legacy');ensureWorld();reset();requestAnimationFrame(loop);
+</script>
+</body></html>
